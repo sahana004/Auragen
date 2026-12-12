@@ -30,7 +30,6 @@ function buildSystemPrompt() {
     "",
     "FINAL CHECK before you answer: (1) the code contains <Stepper steps={...} current={step} /> exactly as in the design system, (2) there are no import statements, (3) every schema field id appears in the code, (4) only the allowed components are used.",
   ].join("\n");
-    
 }
 
 // ---------- the worked example (few-shot) ----------
@@ -143,8 +142,11 @@ const EXAMPLE_COMPONENT = String.raw`export default function Wizard({ initialVal
   );
 }`;
 
-function buildUserPrompt({ schema, values, friction }) {
-  return [
+// ---------- the real request ----------
+// "feedback" is a list of problems from a rejected earlier attempt (used by the retry loop).
+
+function buildUserPrompt({ schema, values, friction, feedback }) {
+  const lines = [
     "Generate the wizard component for this form.",
     "REQUIRED: keep an array named steps (each item { title, subtitle, fields }) and a state variable named step. The returned JSX must start with exactly: <Stepper steps={steps.map((s) => s.title)} current={step} />",
     "",
@@ -157,8 +159,19 @@ function buildUserPrompt({ schema, values, friction }) {
     "FRICTION POINT (the field the user struggled with most):",
     friction ? JSON.stringify(friction) : "unknown",
     "",
-    "Remember: output only the component code, nothing else. The component MUST render <Stepper ... /> from the design system.",
-  ].join("\n");
+  ];
+
+  if (feedback && feedback.length) {
+    lines.push(
+      "YOUR PREVIOUS ATTEMPT WAS REJECTED. Fix every problem listed below in the new version:",
+      ...feedback.map((p) => `- ${p}`),
+      "Keep the code compact (under 250 lines): build the inputs from a fields config array with .map instead of repeating JSX, and always finish the whole component, including the closing brace.",
+      ""
+    );
+  }
+
+  lines.push("Remember: output only the component code, nothing else. The component MUST render <Stepper ... /> from the design system.");
+  return lines.join("\n");
 }
 
 function buildMessages(input) {

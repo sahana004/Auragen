@@ -6,7 +6,7 @@ const express = require("express");
 const fs = require("fs");
 const path = require("path");
 const { compileWizard } = require("./security/compile");
-const { generateWizard } = require("./codegen/generate");
+const { generateValidatedWizard } = require("./codegen/agent");
 const { loanFormSchema } = require("./codegen/loanFormSchema");
 
 const router = express.Router();
@@ -41,19 +41,27 @@ router.get("/sample-wizard", (req, res) => {
 router.post("/generate", async (req, res) => {
   const { values = {}, friction = null } = req.body || {};
   try {
-    const gen = await generateWizard({ schema: loanFormSchema, values, friction });
-    const result = compileWizard(gen.code);
+    const result = await generateValidatedWizard({ schema: loanFormSchema, values, friction });
     if (!result.ok) {
       return res.status(422).json({
         ok: false,
-        error: "Generated code failed the security check",
-        violations: result.violations.slice(0, 10),
+        error: `No safe wizard after ${result.attempts} attempts`,
+        attempts: result.attempts,
+        violations: result.problems.map((message) => ({ rule: "retry", message })),
       });
     }
-    res.json({ ok: true, js: result.js, provider: gen.provider, model: gen.model, ms: gen.ms });
+    res.json({
+      ok: true,
+      js: result.js,
+      provider: result.provider,
+      model: result.model,
+      ms: result.ms,
+      attempts: result.attempts,
+    });
   } catch (err) {
     res.status(500).json({ ok: false, error: String(err.message || err).split("\n")[0] });
   }
 });
+
 
 module.exports = router;
