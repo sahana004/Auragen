@@ -1,6 +1,8 @@
 // Plain-JSON description of the loan form (what the LLM sees).
 // It mirrors frontend/app/form/formSchema.js.
 
+const crypto = require("crypto");
+
 const loanFormSchema = {
   formId: "loan-application",
   title: "Loan application",
@@ -59,4 +61,10 @@ const loanFormSchema = {
 
 const allFieldIds = loanFormSchema.sections.flatMap((s) => s.fields.map((f) => f.id));
 
-module.exports = { loanFormSchema, allFieldIds };
+const SCHEMA_VERSION = crypto
+  .createHash("sha256")
+  .update(JSON.stringify(loanFormSchema))
+  .digest("hex")
+  .slice(0, 12);
+
+module.exports = { loanFormSchema, allFieldIds, SCHEMA_VERSION };
