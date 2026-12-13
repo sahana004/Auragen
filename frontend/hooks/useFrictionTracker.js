@@ -40,6 +40,7 @@ export default function useFrictionTracker({
   enabled = true,
   socketUrl = process.env.NEXT_PUBLIC_WS_URL || DEFAULT_WS_URL,
 } = {}) {
+  const [sessionId, setSessionId] = useState(null);
   const [metrics, setMetrics] = useState(EMPTY_METRICS);
   const [fieldStats, setFieldStats] = useState({});
   const [connection, setConnection] = useState("connecting");
@@ -71,6 +72,7 @@ export default function useFrictionTracker({
   const sessionIdRef = useRef(null);
   const formStateRef = useRef(null);
   const triggerTimer = useRef(null);
+  const triggerSeq = useRef(0);
 
   // The form calls this when the user hits a validation error.
   const reportValidationError = useCallback((fieldId) => {
@@ -259,11 +261,12 @@ export default function useFrictionTracker({
   useEffect(() => {
     if (!enabled || !socketUrl) return;
 
-    const sessionId =
+    const id =
       typeof crypto !== "undefined" && crypto.randomUUID
         ? crypto.randomUUID()
         : String(Date.now()) + Math.random().toString(16).slice(2);
-    sessionIdRef.current = sessionId;
+    sessionIdRef.current = id;
+    setSessionId(id);
 
     let ws = null;
     let closed = false;
@@ -280,12 +283,12 @@ export default function useFrictionTracker({
         socketRef.current = ws;
         setConnection("connected");
         ws.send(
-          JSON.stringify({ type: "hello", sessionId, page: window.location.pathname, t: Date.now() })
+          JSON.stringify({ type: "hello", sessionId: id, page: window.location.pathname, t: Date.now() })
         );
         // After a reconnect, give the backend the form state again
         if (formStateRef.current) {
           ws.send(
-            JSON.stringify({ type: "form_state", sessionId, t: Date.now(), state: formStateRef.current })
+            JSON.stringify({ type: "form_state", sessionId: id, t: Date.now(), state: formStateRef.current })
           );
         }
       };
@@ -303,7 +306,8 @@ export default function useFrictionTracker({
           );
         }
         if (msg.type === "friction_trigger") {
-          setTrigger({ ...msg, receivedAt: Date.now() });
+          triggerSeq.current += 1;
+          setTrigger({ ...msg, triggerId: triggerSeq.current, receivedAt: Date.now() });
           clearTimeout(triggerTimer.current);
           triggerTimer.current = setTimeout(() => setTrigger(null), TRIGGER_SHOW_MS);
         }
@@ -327,7 +331,7 @@ export default function useFrictionTracker({
         ws.send(
           JSON.stringify({
             type: "telemetry",
-            sessionId,
+            sessionId: id,
             t: Date.now(),
             metrics: latestMetrics.current,
             fields: latestFields.current,
@@ -347,6 +351,7 @@ export default function useFrictionTracker({
   }, [enabled, socketUrl]);
 
   return {
+    sessionId,
     metrics,
     fieldStats,
     connection,

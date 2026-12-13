@@ -5,16 +5,17 @@ const cors = require("cors");
 const { WebSocketServer } = require("ws");
 const { createScorer } = require("./cognitiveLoad");
 const { buildContext, cleanFormState } = require("./context");
-const wizardRoutes = require("./wizardRoutes");
+const createWizardRoutes = require("./wizardRoutes");
 
 const app = express();
 app.use(cors());
 app.use(express.json());
-app.use("/api", wizardRoutes);
 
 // Latest data per browser session, and one scorer per session.
 const sessions = new Map();
 const scorers = new Map();
+
+app.use("/api", createWizardRoutes(sessions));
 
 // What users typed must never leave through the HTTP endpoint.
 function publicSession(s) {
@@ -74,6 +75,7 @@ wss.on("connection", (socket) => {
         triggerCount: 0,
         lastTrigger: null,
         lastContext: null,
+        generating: false,
       });
       scorers.set(sessionId, createScorer());
       console.log(`[${sessionId.slice(0, 8)}] session started on ${msg.page}`);
@@ -122,7 +124,6 @@ wss.on("connection", (socket) => {
             }\n`
         );
 
-        // This is the event that will start the LLM on Day 14
         socket.send(JSON.stringify({ type: "friction_trigger", ...result.trigger, context }));
       }
     }

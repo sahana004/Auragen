@@ -10,7 +10,14 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 const BROKEN_CODE = `function Wizard() { throw new Error("Simulated broken component"); }`;
 
 // Pretend the user already typed these before getting stuck on the PAN field.
-const DEMO_VALUES = { ...initialValues(), fullName: "Sahana PM", email: "sahana@example.com", pan: "ABCDE12" };
+const DEMO_VALUES = {
+  ...initialValues(),
+  fullName: "Sahana PM",
+  email: "sahana@example.com",
+  pan: "ABCDE12",
+  employmentType: "Salaried",
+  loanType: "Home loan",
+};
 const DEMO_FRICTION = { fieldId: "pan", errors: 4, hesitations: 3, dwellSeconds: 21 };
 
 export default function RendererTestPage() {
@@ -51,7 +58,18 @@ export default function RendererTestPage() {
       const res = await fetch(`${API_URL}/api/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ values: typed, friction: DEMO_FRICTION }),
+        body: JSON.stringify({
+          formState: {
+            values: typed,
+            errors: { pan: "Format: ABCDE1234F (capital letters)" },
+            activeFieldId: "pan",
+          },
+          trigger: {
+            score: 64,
+            reasons: [{ signal: "rage", label: "rage clicks", points: 20 }],
+            frictionPoint: { fieldId: "pan", points: 9, errors: 4, hesitations: 3, dwellSeconds: 21 },
+          },
+        }),
       });
       const data = await res.json();
       if (!data.ok) {
