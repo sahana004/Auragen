@@ -1,5 +1,5 @@
 "use client";
-import React, { Suspense, lazy, useEffect, useMemo } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo } from "react";
 import ErrorBoundary from "./ErrorBoundary";
 import { buildWizardComponent } from "../lib/wizardRuntime";
 
@@ -30,7 +30,14 @@ function DefaultFallback({ message }) {
   );
 }
 
-export default function DynamicWizard({ code, initialValues = {}, onSubmit = () => {}, onError, fallback }) {
+export default function DynamicWizard({
+  code,
+  initialValues = {},
+  onValuesChange,
+  onSubmit = () => {},
+  onError,
+  fallback,
+}) {
   // Turn the code string into a lazily loaded component, so Suspense can show a loading state.
   const built = useMemo(() => {
     if (!code) return { empty: true };
@@ -46,6 +53,20 @@ export default function DynamicWizard({ code, initialValues = {}, onSubmit = () 
     if (built.error && onError) onError(built.error);
   }, [built, onError]);
 
+  // Capture live edits inside the generated wizard so switching back to the full form never loses data.
+  const handleFieldCapture = useCallback(
+    (e) => {
+      if (!onValuesChange) return;
+      const el = e.target;
+      if (!el || !["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)) return;
+      const key = el.name || el.id;
+      if (!key) return;
+      const nextVal = el.type === "checkbox" ? el.checked : el.value;
+      onValuesChange({ [key]: nextVal });
+    },
+    [onValuesChange]
+  );
+
   const renderFallback = (error) =>
     fallback ? fallback(error) : <DefaultFallback message={error.message} />;
 
@@ -55,9 +76,11 @@ export default function DynamicWizard({ code, initialValues = {}, onSubmit = () 
   const Wizard = built.Component;
   return (
     <ErrorBoundary key={fingerprint(code)} onError={onError} fallback={renderFallback}>
-      <Suspense fallback={<Skeleton />}>
-        <Wizard initialValues={initialValues} onSubmit={onSubmit} />
-      </Suspense>
+      <div onInputCapture={handleFieldCapture} onChangeCapture={handleFieldCapture}>
+        <Suspense fallback={<Skeleton />}>
+          <Wizard initialValues={initialValues} onSubmit={onSubmit} />
+        </Suspense>
+      </div>
     </ErrorBoundary>
   );
 }

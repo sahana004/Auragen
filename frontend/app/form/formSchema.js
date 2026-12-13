@@ -81,6 +81,7 @@ export const formSchema = [
 ];
 
 export const allFields = formSchema.flatMap((s) => s.fields);
+const fieldsById = Object.fromEntries(allFields.map((f) => [f.id, f]));
 
 export function initialValues() {
   const values = {};
@@ -88,12 +89,29 @@ export function initialValues() {
   return values;
 }
 
+// Safely merge values coming back from DynamicWizard into the canonical form state.
+export function mergeWizardValues(currentValues, incoming) {
+  if (!incoming || typeof incoming !== "object") return currentValues;
+  const next = { ...currentValues };
+  for (const [key, raw] of Object.entries(incoming)) {
+    const field = fieldsById[key];
+    if (!field || raw === undefined || raw === null) continue;
+    if (field.type === "checkbox") {
+      next[key] = Boolean(raw);
+    } else {
+      const str = String(raw);
+      next[key] = key === "pan" ? str.toUpperCase() : str;
+    }
+  }
+  return next;
+}
+
 // Returns an error message, or "" if the value is valid.
 export function validateField(field, value) {
   if (field.type === "checkbox") {
     return field.required && !value ? "You must accept the declaration" : "";
   }
-  const text = String(value).trim();
+  const text = String(value ?? "").trim();
   if (!text) return field.required ? `${field.label} is required` : "";
   if (field.pattern && !field.pattern.test(text)) return field.patternMessage;
   if (field.type === "number") {
@@ -104,4 +122,15 @@ export function validateField(field, value) {
   }
   if (field.validate) return field.validate(text);
   return "";
+}
+
+export function validateAllFields(values) {
+  const errors = {};
+  const touched = {};
+  allFields.forEach((f) => {
+    touched[f.id] = true;
+    errors[f.id] = validateField(f, values[f.id]);
+  });
+  const firstInvalid = allFields.find((f) => errors[f.id]) || null;
+  return { errors, touched, firstInvalid, isValid: !firstInvalid };
 }

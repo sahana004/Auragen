@@ -1,7 +1,13 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
-import { formSchema, allFields, initialValues, validateField } from "./formSchema";
+import {
+  formSchema,
+  initialValues,
+  mergeWizardValues,
+  validateAllFields,
+  validateField,
+} from "./formSchema";
 import useFrictionTracker from "../../hooks/useFrictionTracker";
 import FrictionDebugPanel from "../../components/FrictionDebugPanel";
 import DynamicWizard from "../../components/DynamicWizard";
@@ -137,34 +143,60 @@ export default function LoanFormPage() {
     if (message) reportValidationError(field.id);
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    const newErrors = {};
-    const newTouched = {};
-    allFields.forEach((f) => {
-      newTouched[f.id] = true;
-      newErrors[f.id] = validateField(f, values[f.id]);
+  // Live sync from DynamicWizard back into canonical form values.
+  const handleWizardValuesChange = useCallback((patch) => {
+    setValues((prev) => {
+      const merged = mergeWizardValues(prev, patch);
+      setErrors((prevErr) => {
+        const nextErr = { ...prevErr };
+        Object.keys(patch || {}).forEach((id) => {
+          if (nextErr[id]) nextErr[id] = "";
+        });
+        return nextErr;
+      });
+      return merged;
     });
-    setTouched(newTouched);
-    setErrors(newErrors);
+  }, []);
 
-    const firstBad = allFields.find((f) => newErrors[f.id]);
-    if (firstBad) {
+  // Shared submission path for both the standard form and the generated wizard.
+  const completeSubmission = (candidateValues) => {
+    const { errors: nextErrors, touched: nextTouched, firstInvalid, isValid } =
+      validateAllFields(candidateValues);
+    setValues(candidateValues);
+    setTouched(nextTouched);
+    setErrors(nextErrors);
+
+    if (!isValid && firstInvalid) {
       reportValidationError("submit");
-      document.getElementById(firstBad.id)?.focus();
+      setGenError(`Please complete "${firstInvalid.label}" before submitting.`);
+      setMode("form");
+      setTimeout(() => document.getElementById(firstInvalid.id)?.focus(), 80);
       return;
     }
+
+    setGenError(null);
     setSubmitted(true);
   };
 
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    completeSubmission(values);
+  };
+
   const handleWizardSubmit = (wizardValues) => {
-    const merged = { ...values, ...(wizardValues || {}) };
-    setValues(merged);
-    setSubmitted(true);
+    const merged = mergeWizardValues(values, wizardValues);
+    completeSubmission(merged);
   };
 
   const handleBackToForm = () => {
     setMode("form");
+  };
+
+  const handleResumeWizard = () => {
+    if (wizardCode) {
+      setGenError(null);
+      setMode("wizard");
+    }
   };
 
   if (submitted) {
@@ -220,9 +252,10 @@ export default function LoanFormPage() {
             </AnimatePresence>
           </div>
 
-          <AnimatePresence>
+          <AnimatePresence mode="wait">
             {mode === "wizard" && (
               <motion.button
+                key="back-btn"
                 type="button"
                 initial={{ opacity: 0, scale: 0.92 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -232,6 +265,20 @@ export default function LoanFormPage() {
                 className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
               >
                 Back to the full form
+              </motion.button>
+            )}
+            {mode === "form" && wizardCode && (
+              <motion.button
+                key="resume-btn"
+                type="button"
+                initial={{ opacity: 0, scale: 0.92 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.92 }}
+                transition={{ duration: 0.2 }}
+                onClick={handleResumeWizard}
+                className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100"
+              >
+                Resume guided wizard
               </motion.button>
             )}
           </AnimatePresence>
@@ -245,7 +292,7 @@ export default function LoanFormPage() {
               exit={{ opacity: 0, height: 0 }}
               className="mb-4 overflow-hidden rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800"
             >
-              Could not switch to guided mode ({genError}). Continuing with the standard form.
+              {genError}
             </motion.div>
           )}
         </AnimatePresence>
@@ -285,6 +332,7 @@ export default function LoanFormPage() {
                 <DynamicWizard
                   code={wizardCode}
                   initialValues={values}
+                  onValuesChange={handleWizardValuesChange}
                   onSubmit={handleWizardSubmit}
                   onError={(err) => {
                     setGenError(err?.message || "Simplified form crashed");
