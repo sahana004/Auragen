@@ -9,9 +9,10 @@ const TURN_ANGLE_DEG = 100;
 const HESITATION_MS = 3000;
 const SNAPSHOT_MS = 250; // how often the numbers refresh
 const SEND_MS = 500; // how often we send them to the backend
-const RAGE_CLICKS = 3; // this many clicks...
-const RAGE_WINDOW_MS = 1000; // ...within this time...
-const RAGE_RADIUS_PX = 40; // ...inside this radius = rage click
+const RAGE_CLICKS = 3;
+const RAGE_WINDOW_MS = 1000;
+const RAGE_RADIUS_PX = 40;
+const TRIGGER_SHOW_MS = 20000; // how long a trigger stays visible
 const DEFAULT_WS_URL = "ws://localhost:4000/ws";
 
 const EMPTY_METRICS = {
@@ -28,6 +29,8 @@ const EMPTY_METRICS = {
   clicksRecent: 0,
 };
 
+const EMPTY_LOAD = { score: 0, level: "calm" };
+
 const ensure = (obj, id) => {
   if (!obj[id]) obj[id] = { dwellMs: 0, hesitations: 0, maxHesitationMs: 0, errors: 0 };
   return obj[id];
@@ -40,6 +43,8 @@ export default function useFrictionTracker({
   const [metrics, setMetrics] = useState(EMPTY_METRICS);
   const [fieldStats, setFieldStats] = useState({});
   const [connection, setConnection] = useState("connecting");
+  const [load, setLoad] = useState(EMPTY_LOAD); // score from the backend
+  const [trigger, setTrigger] = useState(null); // last friction trigger from the backend
 
   // Refs hold raw data without re-rendering on every event.
   const lastPoint = useRef(null);
@@ -51,15 +56,21 @@ export default function useFrictionTracker({
   const stats = useRef({});
   const totalHesitations = useRef(0);
 
-  const clickLog = useRef([]); // { t, x, y }
-  const rageEvents = useRef([]); // timestamps
+  const clickLog = useRef([]);
+  const rageEvents = useRef([]);
   const rageTotal = useRef(0);
   const lastRageAt = useRef(0);
-  const errorEvents = useRef([]); // timestamps
+  const errorEvents = useRef([]);
   const errorTotal = useRef(0);
 
   const latestMetrics = useRef(EMPTY_METRICS);
   const latestFields = useRef({});
+
+  // Connection details shared with sendFormState
+  const socketRef = useRef(null);
+  const sessionIdRef = useRef(null);
+  const formStateRef = useRef(null);
+  const triggerTimer = useRef(null);
 
   // The form calls this when the user hits a validation error.
   const reportValidationError = useCallback((fieldId) => {
@@ -67,6 +78,19 @@ export default function useFrictionTracker({
     errorTotal.current += 1;
     if (fieldId && fieldId !== "submit") ensure(stats.current, fieldId).errors += 1;
   }, []);
+
+  // The form calls this with its current state: { values, errors, activeFieldId }.
+  const sendFormState = useCallback((state) => {
+    formStateRef.current = state;
+    const ws = socketRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN && sessionIdRef.current) {
+      ws.send(
+        JSON.stringify({ type: "form_state", sessionId: sessionIdRef.current, t: Date.now(), state })
+      );
+    }
+  }, []);
+
+  const clearTrigger = useCallback(() => setTrigger(null), []);
 
   // ---------- tracking ----------
   useEffect(() => {
@@ -107,7 +131,6 @@ export default function useFrictionTracker({
       }
     };
 
-    // rage clicks: several fast clicks in the same small area
     const onClick = (e) => {
       const now = performance.now();
       clickLog.current.push({ t: now, x: e.clientX, y: e.clientY });
@@ -125,7 +148,6 @@ export default function useFrictionTracker({
       }
     };
 
-    // click errors: pressing something that is disabled
     const onMouseDown = (e) => {
       const el = document.elementFromPoint(e.clientX, e.clientY);
       if (el && el.closest("[disabled], [aria-disabled='true']")) {
@@ -233,7 +255,7 @@ export default function useFrictionTracker({
     };
   }, [enabled]);
 
-  // ---------- streaming to the backend ----------
+  // ---------- connection to the backend ----------
   useEffect(() => {
     if (!enabled || !socketUrl) return;
 
@@ -241,6 +263,7 @@ export default function useFrictionTracker({
       typeof crypto !== "undefined" && crypto.randomUUID
         ? crypto.randomUUID()
         : String(Date.now()) + Math.random().toString(16).slice(2);
+    sessionIdRef.current = sessionId;
 
     let ws = null;
     let closed = false;
@@ -254,13 +277,40 @@ export default function useFrictionTracker({
 
       ws.onopen = () => {
         retries = 0;
+        socketRef.current = ws;
         setConnection("connected");
         ws.send(
           JSON.stringify({ type: "hello", sessionId, page: window.location.pathname, t: Date.now() })
         );
+        // After a reconnect, give the backend the form state again
+        if (formStateRef.current) {
+          ws.send(
+            JSON.stringify({ type: "form_state", sessionId, t: Date.now(), state: formStateRef.current })
+          );
+        }
+      };
+
+      ws.onmessage = (event) => {
+        let msg;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (msg.type === "score") {
+          setLoad((prev) =>
+            prev.score === msg.score && prev.level === msg.level ? prev : { score: msg.score, level: msg.level }
+          );
+        }
+        if (msg.type === "friction_trigger") {
+          setTrigger({ ...msg, receivedAt: Date.now() });
+          clearTimeout(triggerTimer.current);
+          triggerTimer.current = setTimeout(() => setTrigger(null), TRIGGER_SHOW_MS);
+        }
       };
 
       ws.onclose = () => {
+        socketRef.current = null;
         if (closed) return;
         setConnection("disconnected");
         retries += 1;
@@ -288,11 +338,22 @@ export default function useFrictionTracker({
 
     return () => {
       closed = true;
+      socketRef.current = null;
       clearInterval(sendTimer);
       clearTimeout(retryTimer);
+      clearTimeout(triggerTimer.current);
       if (ws) ws.close();
     };
   }, [enabled, socketUrl]);
 
-  return { metrics, fieldStats, connection, reportValidationError };
+  return {
+    metrics,
+    fieldStats,
+    connection,
+    load,
+    trigger,
+    clearTrigger,
+    reportValidationError,
+    sendFormState,
+  };
 }

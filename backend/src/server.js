@@ -1,26 +1,44 @@
 require("dotenv").config();
-const wizardRoutes = require("./wizardRoutes");
 const express = require("express");
 const http = require("http");
 const cors = require("cors");
 const { WebSocketServer } = require("ws");
 const { createScorer } = require("./cognitiveLoad");
+const { buildContext, cleanFormState } = require("./context");
+const wizardRoutes = require("./wizardRoutes");
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 app.use("/api", wizardRoutes);
 
-// Latest telemetry per browser session, and one scorer per session.
+// Latest data per browser session, and one scorer per session.
 const sessions = new Map();
 const scorers = new Map();
+
+// What users typed must never leave through the HTTP endpoint.
+function publicSession(s) {
+  const { formState, ...rest } = s;
+  return {
+    ...rest,
+    formState: formState
+      ? {
+          fieldsFilled: Object.values(formState.values).filter(
+            (v) => v === true || (typeof v === "string" && v.trim() !== "")
+          ).length,
+          errors: formState.errors,
+          activeFieldId: formState.activeFieldId,
+        }
+      : null,
+  };
+}
 
 app.get("/health", (req, res) => {
   res.json({ status: "ok", service: "auragen-backend" });
 });
 
 app.get("/sessions", (req, res) => {
-  res.json([...sessions.values()]);
+  res.json([...sessions.values()].map(publicSession));
 });
 
 const server = http.createServer(app);
@@ -32,6 +50,8 @@ wss.on("connection", (socket) => {
   socket.send(JSON.stringify({ type: "connected", message: "AuraGen backend ready" }));
 
   socket.on("message", (raw) => {
+    if (raw.length > 100000) return; // ignore oversized messages
+
     let msg;
     try {
       msg = JSON.parse(raw.toString());
@@ -48,13 +68,21 @@ wss.on("connection", (socket) => {
         packets: 0,
         metrics: null,
         fields: {},
+        formState: null,
         score: 0,
         level: "calm",
         triggerCount: 0,
         lastTrigger: null,
+        lastContext: null,
       });
       scorers.set(sessionId, createScorer());
       console.log(`[${sessionId.slice(0, 8)}] session started on ${msg.page}`);
+    }
+
+    // The form's own state: what is filled, which fields show errors, where the cursor is
+    if (msg.type === "form_state" && sessions.has(msg.sessionId)) {
+      const clean = cleanFormState(msg.state);
+      if (clean) sessions.get(msg.sessionId).formState = clean;
     }
 
     if (msg.type === "telemetry" && sessions.has(msg.sessionId) && msg.metrics) {
@@ -68,7 +96,6 @@ wss.on("connection", (socket) => {
       s.level = result.level;
       s.updatedAt = Date.now();
 
-      // Tell the browser its current score (the frontend will show this later)
       socket.send(JSON.stringify({ type: "score", score: result.score, level: result.level }));
 
       const m = msg.metrics;
@@ -79,16 +106,24 @@ wss.on("connection", (socket) => {
       );
 
       if (result.trigger) {
+        const context = buildContext({ formState: s.formState || {}, trigger: result.trigger });
         s.triggerCount += 1;
         s.lastTrigger = result.trigger;
-        const why = result.trigger.reasons.map((r) => r.label).join(", ");
-        const field = result.trigger.frictionPoint ? result.trigger.frictionPoint.fieldId : "unknown";
+        s.lastContext = context;
+
+        const f = context.friction;
         console.log(
-          `\n>>> FRICTION TRIGGER [${msg.sessionId.slice(0, 8)}] score=${result.trigger.score} ` +
-            `field=${field} reasons: ${why}\n`
+          `\n>>> FRICTION TRIGGER [${msg.sessionId.slice(0, 8)}] score=${result.trigger.score}\n` +
+            `    struggling with: ${f ? `${f.fieldId} (${f.label})` : "unknown"}${
+              f && f.currentError ? ` | error: ${f.currentError}` : ""
+            }\n` +
+            `    progress: ${context.progress.filled}/${context.progress.total} required fields | reasons: ${
+              context.reasons.join(", ") || "-"
+            }\n`
         );
-        // This is the event that will start the LLM in Week 2
-        socket.send(JSON.stringify({ type: "friction_trigger", ...result.trigger }));
+
+        // This is the event that will start the LLM on Day 14
+        socket.send(JSON.stringify({ type: "friction_trigger", ...result.trigger, context }));
       }
     }
   });

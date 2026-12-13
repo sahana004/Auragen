@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formSchema, allFields, initialValues, validateField } from "./formSchema";
 import useFrictionTracker from "../../hooks/useFrictionTracker";
 import FrictionDebugPanel from "../../components/FrictionDebugPanel";
@@ -10,11 +10,24 @@ const inputClass = (hasError) =>
   }`;
 
 export default function LoanFormPage() {
-  const { metrics, fieldStats, connection, reportValidationError } = useFrictionTracker();
+  const { metrics, fieldStats, connection, load, trigger, reportValidationError, sendFormState } =
+    useFrictionTracker();
   const [values, setValues] = useState(initialValues());
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
   const [submitted, setSubmitted] = useState(false);
+
+  // Tell the backend what the form looks like right now (a moment after the user stops changing it).
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const shown = {};
+      Object.keys(errors).forEach((id) => {
+        if (touched[id] && errors[id]) shown[id] = errors[id];
+      });
+      sendFormState({ values, errors: shown, activeFieldId: metrics.activeFieldId });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [values, errors, touched, metrics.activeFieldId, sendFormState]);
 
   const handleChange = (field, value) => {
     setValues((prev) => ({ ...prev, [field.id]: value }));
@@ -66,7 +79,13 @@ export default function LoanFormPage() {
 
   return (
     <main className="mx-auto max-w-3xl p-6">
-      <FrictionDebugPanel metrics={metrics} fieldStats={fieldStats} connection={connection} />
+      <FrictionDebugPanel
+        metrics={metrics}
+        fieldStats={fieldStats}
+        connection={connection}
+        load={load}
+        trigger={trigger}
+      />
       <h1 className="text-2xl font-bold">Loan application</h1>
       <p className="mb-6 text-sm text-gray-600">Infotact portal: please complete all sections.</p>
 
