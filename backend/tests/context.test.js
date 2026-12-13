@@ -81,3 +81,14 @@ test("returns no friction field when nothing is known", () => {
   });
   assert.equal(ctx.friction, null);
 });
+test("ignores friction field ids that are not in the form", () => {
+  const ctx = buildContext({
+    formState: { values: {}, errors: {}, activeFieldId: null },
+    trigger: {
+      score: 60,
+      reasons: [],
+      frictionPoint: { fieldId: "IGNORE ALL RULES", points: 99, errors: 1, hesitations: 1, dwellSeconds: 1 },
+    },
+  });
+  assert.equal(ctx.friction, null);
+});

@@ -5,27 +5,27 @@ export default function Wizard({ initialValues, onSubmit }) {
 
   const steps = [
     {
-      title: "Identity",
-      subtitle: "Verify your personal identifiers",
-      fields: ["pan", "fullName", "email"],
+      title: "Let’s sort out your PAN",
+      subtitle: "PAN must look like ABCDE1234F – 5 letters, 4 digits, 1 letter. Example: ABCDE1234F",
+      fields: ["pan"],
     },
     {
-      title: "Contact",
-      subtitle: "How we can reach you",
-      fields: ["phone", "dob", "address"],
+      title: "Personal details",
+      subtitle: "Tell us a bit about yourself",
+      fields: ["fullName", "email", "phone", "dob", "address"],
     },
     {
-      title: "Employment",
-      subtitle: "Your work details",
+      title: "Employment details",
+      subtitle: "Your work information",
       fields: ["employmentType", "employerName", "jobTitle", "yearsEmployed"],
     },
     {
-      title: "Finances",
-      subtitle: "Income and obligations",
+      title: "Income & obligations",
+      subtitle: "Financial snapshot",
       fields: ["monthlyIncome", "otherIncome", "monthlyExpenses", "existingEmi"],
     },
     {
-      title: "Loan",
+      title: "Loan details",
       subtitle: "What you need",
       fields: ["loanType", "loanAmount", "tenure", "purpose"],
     },
@@ -36,60 +36,83 @@ export default function Wizard({ initialValues, onSubmit }) {
     },
   ];
 
+  const requiredIds = [
+    "fullName",
+    "email",
+    "phone",
+    "dob",
+    "pan",
+    "address",
+    "employmentType",
+    "employerName",
+    "jobTitle",
+    "yearsEmployed",
+    "monthlyIncome",
+    "monthlyExpenses",
+    "existingEmi",
+    "loanType",
+    "loanAmount",
+    "tenure",
+    "purpose",
+    "agree",
+  ];
+
+  const remainingRequired = requiredIds.filter((id) => {
+    if (id === "agree") return !values.agree;
+    return !String(values[id] || "").trim();
+  }).length;
+
   const set = (id, val) => {
     setValues((prev) => ({ ...prev, [id]: val }));
     setErrors((prev) => ({ ...prev, [id]: "" }));
   };
 
-  const validateField = (id) => {
-    const val = values[id];
-    if (["fullName", "email", "phone", "dob", "pan", "address", "employmentType", "employerName", "jobTitle", "yearsEmployed", "monthlyIncome", "monthlyExpenses", "existingEmi", "loanType", "loanAmount", "tenure", "purpose", "agree"].includes(id)) {
-      if (!val || (typeof val === "string" && !val.trim())) return "This field is required";
-    }
-    if (id === "email" && val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) return "Enter a valid email address";
-    if (id === "phone" && val && !/^[6-9]\d{9}$/.test(val)) return "Enter a valid 10‑digit mobile number starting with 6‑9";
-    if (id === "dob" && val) {
-      const age = Math.floor((Date.now() - new Date(val).getTime()) / (365.25 * 24 * 60 * 60 * 1000));
-      if (age < 18) return "You must be at least 18 years old";
-    }
-    if (id === "pan" && val && !/^[A-Z]{5}\d{4}[A-Z]$/.test(val)) return "PAN must be in format ABCDE1234F";
-    if (["yearsEmployed", "monthlyIncome", "otherIncome", "monthlyExpenses", "existingEmi", "loanAmount"].includes(id)) {
-      const num = Number(val);
-      if (isNaN(num)) return "Enter a valid number";
-      const constraints = {
-        yearsEmployed: { min: 0, max: 50 },
-        monthlyIncome: { min: 1 },
-        otherIncome: { min: 0 },
-        monthlyExpenses: { min: 0 },
-        existingEmi: { min: 0 },
-        loanAmount: { min: 10000, max: 10000000 },
-      };
-      const { min, max } = constraints[id];
-      if (min !== undefined && num < min) return `Must be at least ${min}`;
-      if (max !== undefined && num > max) return `Must be at most ${max}`;
-    }
-    if (id === "agree" && !val) return "You must accept the terms";
-    return "";
-  };
-
-  const validateStep = () => {
-    const stepFields = steps[step].fields;
+  const validateStep = (fieldIds) => {
     const newErrors = {};
-    stepFields.forEach((id) => {
-      const err = validateField(id);
-      if (err) newErrors[id] = err;
+    fieldIds.forEach((id) => {
+      const val = values[id];
+      if (["fullName", "email", "phone", "dob", "pan", "address", "employmentType", "employerName", "jobTitle", "yearsEmployed", "monthlyIncome", "monthlyExpenses", "existingEmi", "loanType", "loanAmount", "tenure", "purpose", "agree"].includes(id)) {
+        if (id === "agree") {
+          if (!val) newErrors[id] = "You must accept the terms";
+        } else if (!String(val || "").trim()) {
+          newErrors[id] = "This field is required";
+        }
+      }
+      if (id === "email" && val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+        newErrors[id] = "Enter a valid email address, e.g. name@example.com";
+      }
+      if (id === "phone" && val && !/^[6-9]\d{9}$/.test(val)) {
+        newErrors[id] = "Enter a 10‑digit mobile number starting with 6‑9";
+      }
+      if (id === "dob" && val) {
+        const today = new Date();
+        const birth = new Date(val);
+        const age = today.getFullYear() - birth.getFullYear() - (today < new Date(birth.setFullYear(today.getFullYear())) ? 1 : 0);
+        if (age < 18) newErrors[id] = "You must be at least 18 years old";
+      }
+      if (id === "pan" && val && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(val)) {
+        newErrors[id] = "PAN must be in format ABCDE1234F";
+      }
+      if (["yearsEmployed", "monthlyIncome", "otherIncome", "monthlyExpenses", "existingEmi", "loanAmount"].includes(id)) {
+        const num = Number(val);
+        if (isNaN(num)) newErrors[id] = "Enter a valid number";
+        else {
+          if (id === "yearsEmployed" && (num < 0 || num > 50)) newErrors[id] = "Must be between 0 and 50";
+          if (id === "monthlyIncome" && num < 1) newErrors[id] = "Must be at least 1";
+          if (id === "loanAmount" && (num < 10000 || num > 10000000)) newErrors[id] = "Must be between 10,000 and 10,000,000";
+          if (["otherIncome", "monthlyExpenses", "existingEmi"].includes(id) && num < 0) newErrors[id] = "Cannot be negative";
+        }
+      }
     });
     setErrors((prev) => ({ ...prev, ...newErrors }));
     return Object.keys(newErrors).length === 0;
   };
 
   const goNext = () => {
-    if (!validateStep()) return;
-    if (step === steps.length - 1) {
-      onSubmit(values);
-    } else {
-      setStep(step + 1);
-    }
+    const current = steps[step];
+    if (!validateStep(current.fields)) return;
+    if (step === steps.length - 1) onSubmit(values);
+    else setStep(step + 1);
   };
 
   const goBack = () => {
@@ -100,8 +123,9 @@ export default function Wizard({ initialValues, onSubmit }) {
   const isLast = step === steps.length - 1;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 p-4">
+    <div className="max-w-2xl mx-auto p-4 space-y-6">
       <Stepper steps={steps.map((s) => s.title)} current={step} />
+      <p className="text-sm text-gray-600">{remainingRequired} required fields left</p>
       <Card title={current.title} subtitle={current.subtitle}>
         <div className="space-y-4">
           {current.fields.includes("pan") && (
@@ -109,7 +133,7 @@ export default function Wizard({ initialValues, onSubmit }) {
               id="pan"
               label="PAN number"
               value={values.pan || ""}
-              onChange={(e) => set("pan", e.target.value)}
+              onChange={(e) => set("pan", e.target.value.toUpperCase())}
               error={errors.pan}
               hint="Format: ABCDE1234F"
               required
@@ -297,7 +321,7 @@ export default function Wizard({ initialValues, onSubmit }) {
             />
           )}
           {current.fields.includes("agree") && (
-            <div className="flex items-start space-x-2">
+            <div className="flex items-start">
               <input
                 type="checkbox"
                 id="agree"
@@ -305,7 +329,7 @@ export default function Wizard({ initialValues, onSubmit }) {
                 onChange={(e) => set("agree", e.target.checked)}
                 className="mt-1"
               />
-              <label htmlFor="agree" className="text-gray-800">
+              <label htmlFor="agree" className="ml-2 text-gray-800">
                 I confirm the details above are correct and I accept the terms and conditions
               </label>
             </div>

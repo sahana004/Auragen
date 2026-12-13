@@ -14,6 +14,7 @@ function buildSystemPrompt() {
     "4. Use only the components in the design system below, plus plain div, p, span, h1, h2, h3, label elements, a native textarea for textarea fields and a native checkbox input for checkbox fields.",
     "5. Style only with Tailwind utility classes that follow the design tokens.",
     "6. Never use fetch, XMLHttpRequest, WebSocket, eval, new Function, localStorage, sessionStorage, dangerouslySetInnerHTML or dynamic import().",
+    "7. Keep the code compact (aim for under 300 lines).",
     "",
     "BEHAVIOUR RULES:",
     "- Initialise state from initialValues so everything the user already typed is kept: useState({ ...initialValues }).",
@@ -22,13 +23,13 @@ function buildSystemPrompt() {
     "- ALWAYS render the Stepper component at the top of every step: <Stepper steps={stepTitles} current={step} />. Never build your own progress indicator. A wizard without the Stepper component is INVALID.",
     "- Validate the current step's fields before moving on, using the schema's required flags and validation hints. Show messages through the error prop.",
     "- Back and Next buttons on every step. The last step has a submit button that calls onSubmit(values).",
-    "- Put the step containing the friction-point field FIRST or make it clearly prominent, and add a short helpful hint for that field (use the hint prop on Input).",
+    "- Put the step containing the friction-point field FIRST, and add a short plain-language hint for that field (use the hint prop on Input).",
     "- Validate numbers against min and max where given. Never invent fields that are not in the schema.",
     "",
     "DESIGN SYSTEM (JSON):",
     JSON.stringify(designSystem),
     "",
-    "FINAL CHECK before you answer: (1) the code contains <Stepper steps={...} current={step} /> exactly as in the design system, (2) there are no import statements, (3) every schema field id appears in the code, (4) only the allowed components are used.",
+    "FINAL CHECK before you answer: (1) the code contains <Stepper steps={...} current={step} /> exactly as in the design system, (2) there are no import statements, (3) every schema field id appears in the code, (4) only the allowed components are used, (5) the first item of the steps array contains the friction field.",
   ].join("\n");
 }
 
@@ -50,8 +51,21 @@ const EXAMPLE_SCHEMA = {
   ],
 };
 
-const EXAMPLE_VALUES = { fullName: "Asha", email: "", loanType: "" };
-const EXAMPLE_FRICTION = { fieldId: "email", errors: 3, hesitations: 1, dwellSeconds: 12 };
+const EXAMPLE_CONTEXT = {
+  friction: {
+    fieldId: "email",
+    label: "Email address",
+    type: "email",
+    errors: 3,
+    hesitations: 1,
+    dwellSeconds: 12,
+    currentError: "Enter a valid email address",
+  },
+  emptyFields: ["email", "loanType"],
+  filledFields: ["fullName"],
+  progress: { filled: 1, total: 3, percent: 33 },
+  promptValues: { fullName: "[filled]" },
+};
 
 // String.raw keeps backslashes (like \s in the regex) exactly as written.
 const EXAMPLE_COMPONENT = String.raw`export default function Wizard({ initialValues, onSubmit }) {
@@ -60,9 +74,12 @@ const EXAMPLE_COMPONENT = String.raw`export default function Wizard({ initialVal
   const [step, setStep] = useState(0);
 
   const steps = [
-    { title: "Your email", subtitle: "We only use it to send your application status", fields: ["email"] },
-    { title: "About you", subtitle: "Just a couple more details", fields: ["fullName", "loanType"] },
+    { title: "Let's sort out your email", subtitle: "A valid email looks like name@example.com. We only use it to send your application status.", fields: ["email"] },
+    { title: "Choose your loan", subtitle: "One more detail and you are nearly there", fields: ["loanType"] },
+    { title: "Quick review", subtitle: "Check what you already entered", fields: ["fullName"] },
   ];
+  const required = ["fullName", "email", "loanType"];
+  const remaining = required.filter((id) => !String(values[id] || "").trim()).length;
 
   const set = (id, value) => {
     setValues((prev) => ({ ...prev, [id]: value }));
@@ -93,6 +110,7 @@ const EXAMPLE_COMPONENT = String.raw`export default function Wizard({ initialVal
   return (
     <div className="mx-auto max-w-xl space-y-6 p-4">
       <Stepper steps={steps.map((s) => s.title)} current={step} />
+      <p className="text-sm text-gray-600">{remaining} required fields left</p>
       <Card title={current.title} subtitle={current.subtitle}>
         <div className="space-y-4">
           {current.fields.includes("email") && (
@@ -107,16 +125,6 @@ const EXAMPLE_COMPONENT = String.raw`export default function Wizard({ initialVal
               required
             />
           )}
-          {current.fields.includes("fullName") && (
-            <Input
-              id="fullName"
-              label="Full name"
-              value={values.fullName}
-              onChange={(e) => set("fullName", e.target.value)}
-              error={errors.fullName}
-              required
-            />
-          )}
           {current.fields.includes("loanType") && (
             <Select
               id="loanType"
@@ -125,6 +133,16 @@ const EXAMPLE_COMPONENT = String.raw`export default function Wizard({ initialVal
               value={values.loanType}
               onChange={(e) => set("loanType", e.target.value)}
               error={errors.loanType}
+              required
+            />
+          )}
+          {current.fields.includes("fullName") && (
+            <Input
+              id="fullName"
+              label="Full name"
+              value={values.fullName}
+              onChange={(e) => set("fullName", e.target.value)}
+              error={errors.fullName}
               required
             />
           )}
@@ -143,9 +161,45 @@ const EXAMPLE_COMPONENT = String.raw`export default function Wizard({ initialVal
 }`;
 
 // ---------- the real request ----------
-// "feedback" is a list of problems from a rejected earlier attempt (used by the retry loop).
 
-function buildUserPrompt({ schema, values, friction, feedback }) {
+// Turns the context object into a short, privacy-safe text block for the model.
+function buildContextSection(context) {
+  const f = context.friction;
+  const compact = {
+    friction: f
+      ? {
+          fieldId: f.fieldId,
+          label: f.label,
+          type: f.type,
+          currentError: f.currentError,
+          errors: f.errors,
+          hesitations: f.hesitations,
+        }
+      : null,
+    emptyRequiredFields: context.emptyFields,
+    alreadyFilledFields: context.filledFields,
+    progressPercent: context.progress.percent,
+    knownNonPersonalValues: Object.fromEntries(
+      Object.entries(context.promptValues || {}).filter(([, v]) => v !== "[filled]")
+    ),
+  };
+
+  return [
+    "USER CONTEXT (JSON):",
+    JSON.stringify(compact),
+    "",
+    "HOW TO USE THE CONTEXT:",
+    "- The friction field's step comes FIRST in the steps array. Give it a calm, supportive title and subtitle (for example: Let's sort out your PAN number). Never blame the user.",
+    "- For the friction field add a plain-language explanation with one example. For an Input use the hint prop; for a Select, textarea or checkbox put the explanation in the step subtitle. Base it on the schema's validation text and on currentError.",
+    "- After the friction step put the steps that contain emptyRequiredFields. Put steps whose fields are all in alreadyFilledFields into ONE final step titled Quick review, so the user can check them. Still include EVERY schema field somewhere.",
+    "- Never copy personal values into the code. The typed values arrive at runtime through initialValues, and alreadyFilledFields are simply already populated.",
+    "- Near the top of every step show how many required fields are still empty, computed from the values state (for example: 5 required fields left).",
+  ].join("\n");
+}
+
+// "context" comes from the friction trigger. "values" and "friction" are the older inputs (the audit still uses them).
+// "feedback" is a list of problems from a rejected earlier attempt (used by the retry loop).
+function buildUserPrompt({ schema, values, friction, context, feedback }) {
   const lines = [
     "Generate the wizard component for this form.",
     "REQUIRED: keep an array named steps (each item { title, subtitle, fields }) and a state variable named step. The returned JSX must start with exactly: <Stepper steps={steps.map((s) => s.title)} current={step} />",
@@ -153,13 +207,20 @@ function buildUserPrompt({ schema, values, friction, feedback }) {
     "FORM SCHEMA (JSON):",
     JSON.stringify(schema),
     "",
-    "VALUES THE USER HAS ALREADY TYPED (must be preserved):",
-    JSON.stringify(values),
-    "",
-    "FRICTION POINT (the field the user struggled with most):",
-    friction ? JSON.stringify(friction) : "unknown",
-    "",
   ];
+
+  if (context) {
+    lines.push(buildContextSection(context), "");
+  } else {
+    lines.push(
+      "VALUES THE USER HAS ALREADY TYPED (must be preserved):",
+      JSON.stringify(values || {}),
+      "",
+      "FRICTION POINT (the field the user struggled with most):",
+      friction ? JSON.stringify(friction) : "unknown",
+      ""
+    );
+  }
 
   if (feedback && feedback.length) {
     lines.push(
@@ -177,7 +238,7 @@ function buildUserPrompt({ schema, values, friction, feedback }) {
 function buildMessages(input) {
   return [
     ["system", buildSystemPrompt()],
-    ["human", buildUserPrompt({ schema: EXAMPLE_SCHEMA, values: EXAMPLE_VALUES, friction: EXAMPLE_FRICTION })],
+    ["human", buildUserPrompt({ schema: EXAMPLE_SCHEMA, context: EXAMPLE_CONTEXT })],
     ["ai", EXAMPLE_COMPONENT],
     ["human", buildUserPrompt(input)],
   ];

@@ -35,8 +35,9 @@ function collectProblems(code, friction) {
   const covered = new Set(compiled.ok ? [] : ["export", "imports", "forbidden", "components"]);
   // The Select component has no hint prop, so only ask for a hint when the friction field is not a dropdown.
   const hintNeeded = friction && fieldTypeOf(friction.fieldId) !== "select";
+  const frictionFieldId = friction ? friction.fieldId : null;
 
-  for (const c of runChecks(code, allFieldIds)) {
+  for (const c of runChecks(code, allFieldIds, { frictionFieldId })) {
     if (c.ok || c.id === "syntax" || covered.has(c.id)) continue;
     if (c.id === "hint" && !hintNeeded) continue;
     problems.push(`${c.label} FAILED${c.detail ? ` (${c.detail})` : ""}`);
@@ -45,26 +46,29 @@ function collectProblems(code, friction) {
   return { problems: problems.slice(0, MAX_PROBLEMS), js: compiled.ok ? compiled.js : null };
 }
 
+// Pass either `context` (from a friction trigger) or the older `values` + `friction`.
 // `generate` can be replaced in tests so no real AI call is needed.
 async function generateValidatedWizard({
   schema = loanFormSchema,
   values = {},
   friction = null,
+  context = null,
   maxAttempts = DEFAULT_MAX_ATTEMPTS,
   onAttempt = null,
   generate = generateWizard,
 } = {}) {
+  const effectiveFriction = context ? context.friction : friction;
   const history = [];
   let feedback = [];
   let totalMs = 0;
   let meta = {};
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const gen = await generate({ schema, values, friction, feedback });
+    const gen = await generate({ schema, values, friction, context, feedback });
     totalMs += gen.ms || 0;
     meta = { provider: gen.provider, model: gen.model };
 
-    const { problems, js } = collectProblems(gen.code, friction);
+    const { problems, js } = collectProblems(gen.code, effectiveFriction);
     const entry = { attempt, ok: problems.length === 0, problems };
     history.push(entry);
     if (onAttempt) onAttempt(entry);

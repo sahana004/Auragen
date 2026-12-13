@@ -8,7 +8,7 @@ const path = require("path");
 const { compileWizard } = require("./security/compile");
 const { generateValidatedWizard } = require("./codegen/agent");
 const { loanFormSchema } = require("./codegen/loanFormSchema");
-
+const { buildContext, cleanFormState } = require("./context");
 const router = express.Router();
 const backendRoot = path.join(__dirname, "..");
 
@@ -39,9 +39,18 @@ router.get("/sample-wizard", (req, res) => {
 });
 
 router.post("/generate", async (req, res) => {
-  const { values = {}, friction = null } = req.body || {};
+  const { formState = null, trigger = null, values = {}, friction = null } = req.body || {};
   try {
-    const result = await generateValidatedWizard({ schema: loanFormSchema, values, friction });
+    let input = { schema: loanFormSchema, values, friction };
+
+    // New path: build the privacy-safe context here on the server.
+    if (formState) {
+      const clean = cleanFormState(formState);
+      if (!clean) return res.status(400).json({ ok: false, error: "formState is not valid" });
+      input = { schema: loanFormSchema, context: buildContext({ formState: clean, trigger }) };
+    }
+
+    const result = await generateValidatedWizard(input);
     if (!result.ok) {
       return res.status(422).json({
         ok: false,
@@ -62,6 +71,5 @@ router.post("/generate", async (req, res) => {
     res.status(500).json({ ok: false, error: String(err.message || err).split("\n")[0] });
   }
 });
-
 
 module.exports = router;

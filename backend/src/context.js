@@ -43,7 +43,7 @@ function chooseFrictionField(point, errors, activeFieldId) {
   const scores = new Map();
   const bump = (id, n) => scores.set(id, (scores.get(id) || 0) + n);
 
-  if (point && point.fieldId) bump(point.fieldId, point.points || 1);
+  if (point && allFieldIds.includes(point.fieldId)) bump(point.fieldId, Number(point.points) || 1);
   Object.keys(errors).forEach((id) => bump(id, 2));
   if (activeFieldId) bump(activeFieldId, 1);
 
@@ -72,9 +72,9 @@ function buildContext({ formState = {}, trigger = null } = {}) {
         fieldId,
         label: field ? field.label : fieldId,
         type: field ? field.type : null,
-        errors: sameField ? point.errors : 0,
-        hesitations: sameField ? point.hesitations : 0,
-        dwellSeconds: sameField ? point.dwellSeconds : 0,
+        errors: sameField ? Number(point.errors) || 0 : 0,
+        hesitations: sameField ? Number(point.hesitations) || 0 : 0,
+        dwellSeconds: sameField ? Number(point.dwellSeconds) || 0 : 0,
         currentError: errors[fieldId] || null,
       }
     : null;
