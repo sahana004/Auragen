@@ -24,7 +24,13 @@ const stageTransition = {
   ease: [0.22, 1, 0.36, 1],
 };
 
-function WizardGeneratingSkeleton({ frictionLabel }) {
+const PROGRESS_STEPS = [
+  "Reading form progress & friction context",
+  "Generating simplified UI & verifying Babel AST safety",
+  "Compiling & mounting validated wizard",
+];
+
+function WizardGeneratingSkeleton({ frictionLabel, stepIndex }) {
   return (
     <motion.div
       key="generating"
@@ -35,12 +41,31 @@ function WizardGeneratingSkeleton({ frictionLabel }) {
       transition={stageTransition}
       className="rounded-xl border border-blue-200 bg-blue-50/40 p-6"
     >
-      <div className="mb-4 flex items-center gap-3">
+      <div className="mb-3 flex items-center gap-3">
         <span className="h-3 w-3 animate-ping rounded-full bg-blue-600" />
         <p className="text-sm font-medium text-blue-900">
           Simplifying the form{frictionLabel ? ` around "${frictionLabel}"` : ""}...
         </p>
       </div>
+
+      <ul className="mb-4 space-y-1.5 text-xs">
+        {PROGRESS_STEPS.map((label, idx) => {
+          const done = idx < stepIndex;
+          const active = idx === stepIndex;
+          return (
+            <li
+              key={label}
+              className={`flex items-center gap-2 ${
+                done ? "text-green-700" : active ? "font-semibold text-blue-800" : "text-gray-400"
+              }`}
+            >
+              <span>{done ? "✓" : active ? "●" : "○"}</span>
+              <span>{label}</span>
+            </li>
+          );
+        })}
+      </ul>
+
       <div className="animate-pulse space-y-4">
         <div className="h-6 w-2/5 rounded bg-blue-100" />
         <div className="h-36 rounded-xl bg-white/80" />
@@ -63,6 +88,7 @@ export default function LoanFormPage() {
 
   // Self-healing wizard state
   const [mode, setMode] = useState("form"); // "form" | "generating" | "wizard"
+  const [genStep, setGenStep] = useState(0);
   const [wizardCode, setWizardCode] = useState(null);
   const [wizardMeta, setWizardMeta] = useState(null);
   const [genError, setGenError] = useState(null);
@@ -90,8 +116,11 @@ export default function LoanFormPage() {
     handledTriggerId.current = trigger.triggerId;
     inFlight.current = true;
     setGenError(null);
+    setGenStep(0);
     setMode("generating");
 
+    const clientStart = performance.now();
+    const stepTimer = setTimeout(() => setGenStep(1), 180);
     const controller = new AbortController();
 
     fetch(`${API_BASE}/api/generate`, {
@@ -105,12 +134,18 @@ export default function LoanFormPage() {
         if (!res.ok || !data.ok || !data.js) {
           throw new Error(data.error || "Could not generate simplified form");
         }
+        setGenStep(2);
+        const roundTripMs = Math.round(performance.now() - clientStart);
         setWizardCode(data.js);
         setWizardMeta({
+          tier: data.tier || (data.cached ? "cache" : "llm"),
           provider: data.provider,
           model: data.model,
           ms: data.ms,
+          roundTripMs,
+          cached: Boolean(data.cached),
           attempts: data.attempts,
+          timings: data.timings || null,
           frictionLabel: trigger.context?.friction?.label || null,
         });
         setMode("wizard");
@@ -121,10 +156,12 @@ export default function LoanFormPage() {
         setMode("form");
       })
       .finally(() => {
+        clearTimeout(stepTimer);
         inFlight.current = false;
       });
 
     return () => {
+      clearTimeout(stepTimer);
       controller.abort();
     };
   }, [trigger, sessionId, mode]);
@@ -300,7 +337,10 @@ export default function LoanFormPage() {
         <motion.div layout transition={stageTransition}>
           <AnimatePresence mode="wait" initial={false}>
             {mode === "generating" && (
-              <WizardGeneratingSkeleton frictionLabel={trigger?.context?.friction?.label} />
+              <WizardGeneratingSkeleton
+                frictionLabel={trigger?.context?.friction?.label}
+                stepIndex={genStep}
+              />
             )}
 
             {mode === "wizard" && wizardCode && (
@@ -325,7 +365,12 @@ export default function LoanFormPage() {
                       {wizardMeta.frictionLabel ? ` • Focused on ${wizardMeta.frictionLabel}` : ""}
                     </span>
                     <span>
-                      {wizardMeta.model} • {(wizardMeta.ms / 1000).toFixed(1)}s
+                      {wizardMeta.tier === "cache"
+                        ? "Cache hit • "
+                        : wizardMeta.tier === "static_fallback"
+                        ? "Static fallback • "
+                        : "AI generated • "}
+                      {wizardMeta.model} • {wizardMeta.roundTripMs}ms
                     </span>
                   </motion.div>
                 )}
