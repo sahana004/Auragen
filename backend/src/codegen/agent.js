@@ -53,6 +53,7 @@ async function generateValidatedWizard({
   values = {},
   friction = null,
   context = null,
+  modelOverride = null,
   maxAttempts = DEFAULT_MAX_ATTEMPTS,
   onAttempt = null,
   generate = generateWizard,
@@ -60,26 +61,56 @@ async function generateValidatedWizard({
   const effectiveFriction = context ? context.friction : friction;
   const history = [];
   let feedback = [];
-  let totalMs = 0;
+  let llmMs = 0;
+  let validateCompileMs = 0;
   let meta = {};
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const gen = await generate({ schema, values, friction, context, feedback });
-    totalMs += gen.ms || 0;
+    const genStart = Date.now();
+    const gen = await generate({ schema, values, friction, context, feedback, modelOverride });
+    const stepLlmMs = typeof gen.ms === "number" ? gen.ms : Date.now() - genStart;
+    llmMs += stepLlmMs;
     meta = { provider: gen.provider, model: gen.model };
 
+    const checkStart = Date.now();
     const { problems, js } = collectProblems(gen.code, effectiveFriction);
-    const entry = { attempt, ok: problems.length === 0, problems };
+    const stepCheckMs = Date.now() - checkStart;
+    validateCompileMs += stepCheckMs;
+
+    const entry = {
+      attempt,
+      ok: problems.length === 0,
+      problems,
+      llmMs: stepLlmMs,
+      validateCompileMs: stepCheckMs,
+    };
     history.push(entry);
     if (onAttempt) onAttempt(entry);
 
     if (entry.ok) {
-      return { ok: true, code: gen.code, js, attempts: attempt, history, ms: totalMs, ...meta };
+      return {
+        ok: true,
+        code: gen.code,
+        js,
+        attempts: attempt,
+        history,
+        ms: llmMs + validateCompileMs,
+        timings: { llmMs, validateCompileMs },
+        ...meta,
+      };
     }
     feedback = problems;
   }
 
-  return { ok: false, attempts: maxAttempts, history, problems: feedback, ms: totalMs, ...meta };
+  return {
+    ok: false,
+    attempts: maxAttempts,
+    history,
+    problems: feedback,
+    ms: llmMs + validateCompileMs,
+    timings: { llmMs, validateCompileMs },
+    ...meta,
+  };
 }
 
 module.exports = { generateValidatedWizard, collectProblems };

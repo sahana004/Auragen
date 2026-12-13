@@ -6,6 +6,7 @@ const { WebSocketServer } = require("ws");
 const { createScorer } = require("./cognitiveLoad");
 const { buildContext, cleanFormState } = require("./context");
 const createWizardRoutes = require("./wizardRoutes");
+const { prewarmCommonFriction } = require("./cache/prewarm");
 
 const app = express();
 app.use(cors());
@@ -139,4 +140,11 @@ wss.on("connection", (socket) => {
 });
 
 const PORT = process.env.PORT || 4000;
-server.listen(PORT, () => console.log(`Backend running on http://localhost:${PORT}`));
+server.listen(PORT, () => {
+  console.log(`Backend running on http://localhost:${PORT}`);
+  if (String(process.env.PREWARM_ON_START || "").toLowerCase() === "true") {
+    prewarmCommonFriction()
+      .then((res) => console.log("[PREWARM] complete:", res))
+      .catch((err) => console.warn("[PREWARM] skipped:", err.message));
+  }
+});

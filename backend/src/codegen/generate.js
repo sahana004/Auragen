@@ -1,5 +1,5 @@
 // The Code-Gen pipeline: build messages -> LLM -> text -> clean code.
-// Providers: groq (hosted Llama), ollama (local), openai (GPT-4o).
+// Providers: groq (hosted Llama / GPT-OSS), ollama (local), openai (GPT-4o).
 
 require("dotenv").config();
 const { ChatOpenAI } = require("@langchain/openai");
@@ -35,11 +35,11 @@ function pickProvider() {
   return "ollama";
 }
 
-function createModel() {
+function createModel(modelOverride = null) {
   const provider = pickProvider();
 
   if (provider === "groq") {
-    const name = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+    const name = modelOverride || process.env.GROQ_MODEL || "openai/gpt-oss-120b";
     return {
       provider,
       name,
@@ -55,7 +55,7 @@ function createModel() {
   }
 
   if (provider === "openai") {
-    const name = process.env.OPENAI_MODEL || "gpt-4o";
+    const name = modelOverride || process.env.OPENAI_MODEL || "gpt-4o";
     return {
       provider,
       name,
@@ -63,7 +63,7 @@ function createModel() {
     };
   }
 
-  const name = process.env.OLLAMA_MODEL || "llama3.1";
+  const name = modelOverride || process.env.OLLAMA_MODEL || "llama3.1";
   return {
     provider,
     name,
@@ -92,9 +92,9 @@ function createCodegenChain(model) {
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// input = { schema, values, friction }
+// input = { schema, values, friction, context, feedback, modelOverride }
 async function generateWizard(input) {
-  const { provider, name, model } = createModel();
+  const { provider, name, model } = createModel(input?.modelOverride || null);
   const chain = createCodegenChain(model);
   const started = Date.now();
   const MAX_ATTEMPTS = 4;
