@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { formSchema, allFields, initialValues, validateField } from "./formSchema";
 import useFrictionTracker from "../../hooks/useFrictionTracker";
 import FrictionDebugPanel from "../../components/FrictionDebugPanel";
@@ -12,9 +13,22 @@ const inputClass = (hasError) =>
     hasError ? "border-red-500" : "border-gray-300"
   }`;
 
+const stageTransition = {
+  duration: 0.28,
+  ease: [0.22, 1, 0.36, 1],
+};
+
 function WizardGeneratingSkeleton({ frictionLabel }) {
   return (
-    <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-6">
+    <motion.div
+      key="generating"
+      layout
+      initial={{ opacity: 0, y: 12, scale: 0.99 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: -10, scale: 0.99 }}
+      transition={stageTransition}
+      className="rounded-xl border border-blue-200 bg-blue-50/40 p-6"
+    >
       <div className="mb-4 flex items-center gap-3">
         <span className="h-3 w-3 animate-ping rounded-full bg-blue-600" />
         <p className="text-sm font-medium text-blue-900">
@@ -29,7 +43,7 @@ function WizardGeneratingSkeleton({ frictionLabel }) {
           <div className="h-10 w-24 rounded-lg bg-gray-200" />
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -155,171 +169,242 @@ export default function LoanFormPage() {
 
   if (submitted) {
     return (
-      <main className="mx-auto max-w-2xl p-8">
-        <div className="rounded-xl border border-green-300 bg-green-50 p-6">
-          <h1 className="text-xl font-bold text-green-800">Application submitted</h1>
-          <p className="mt-2 text-sm text-green-700">
-            Thank you, {values.fullName || "Applicant"}. Your {(values.loanType || "loan").toLowerCase()} request
-            {values.loanAmount ? ` for ₹${Number(values.loanAmount).toLocaleString("en-IN")}` : ""} is under review.
-          </p>
-        </div>
-      </main>
+      <MotionConfig reducedMotion="user">
+        <main className="mx-auto max-w-2xl p-8">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={stageTransition}
+            className="rounded-xl border border-green-300 bg-green-50 p-6"
+          >
+            <h1 className="text-xl font-bold text-green-800">Application submitted</h1>
+            <p className="mt-2 text-sm text-green-700">
+              Thank you, {values.fullName || "Applicant"}. Your {(values.loanType || "loan").toLowerCase()} request
+              {values.loanAmount ? ` for ₹${Number(values.loanAmount).toLocaleString("en-IN")}` : ""} is under review.
+            </p>
+          </motion.div>
+        </main>
+      </MotionConfig>
     );
   }
 
   return (
-    <main className="mx-auto max-w-3xl p-6">
-      <FrictionDebugPanel
-        metrics={metrics}
-        fieldStats={fieldStats}
-        connection={connection}
-        load={load}
-        trigger={trigger}
-      />
+    <MotionConfig reducedMotion="user">
+      <main className="mx-auto max-w-3xl p-6">
+        <FrictionDebugPanel
+          metrics={metrics}
+          fieldStats={fieldStats}
+          connection={connection}
+          load={load}
+          trigger={trigger}
+        />
 
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Loan application</h1>
-          <p className="text-sm text-gray-600">
-            {mode === "wizard"
-              ? "Guided step-by-step mode tailored to your progress."
-              : "Infotact portal: please complete all sections."}
-          </p>
-        </div>
+        <motion.div layout className="mb-6 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold">Loan application</h1>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.p
+                key={mode}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18 }}
+                className="text-sm text-gray-600"
+              >
+                {mode === "wizard"
+                  ? "Guided step-by-step mode tailored to your progress."
+                  : mode === "generating"
+                  ? "Adapting the interface to reduce cognitive load..."
+                  : "Infotact portal: please complete all sections."}
+              </motion.p>
+            </AnimatePresence>
+          </div>
 
-        {mode === "wizard" && (
-          <button
-            type="button"
-            onClick={handleBackToForm}
-            className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          >
-            Back to the full form
-          </button>
-        )}
-      </div>
+          <AnimatePresence>
+            {mode === "wizard" && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, scale: 0.92 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.92 }}
+                transition={{ duration: 0.2 }}
+                onClick={handleBackToForm}
+                className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Back to the full form
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </motion.div>
 
-      {genError && mode === "form" && (
-        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
-          Could not switch to guided mode ({genError}). Continuing with the standard form.
-        </div>
-      )}
-
-      {mode === "generating" && (
-        <WizardGeneratingSkeleton frictionLabel={trigger?.context?.friction?.label} />
-      )}
-
-      {mode === "wizard" && wizardCode && (
-        <div className="space-y-4">
-          {wizardMeta && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/60 px-4 py-2 text-xs text-blue-800">
-              <span>
-                Simplified wizard active
-                {wizardMeta.frictionLabel ? ` • Focused on ${wizardMeta.frictionLabel}` : ""}
-              </span>
-              <span>
-                {wizardMeta.model} • {(wizardMeta.ms / 1000).toFixed(1)}s
-              </span>
-            </div>
+        <AnimatePresence>
+          {genError && mode === "form" && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-4 overflow-hidden rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800"
+            >
+              Could not switch to guided mode ({genError}). Continuing with the standard form.
+            </motion.div>
           )}
-          <DynamicWizard
-            code={wizardCode}
-            initialValues={values}
-            onSubmit={handleWizardSubmit}
-            onError={(err) => {
-              setGenError(err?.message || "Simplified form crashed");
-              setMode("form");
-            }}
-          />
-        </div>
-      )}
+        </AnimatePresence>
 
-      {mode === "form" && (
-        <form onSubmit={handleSubmit} noValidate className="space-y-6" data-form="loan-application">
-          {formSchema.map((section) => (
-            <section key={section.id} data-section={section.id} className="rounded-xl border border-gray-200 p-5">
-              <h2 className="mb-4 text-lg font-semibold">{section.title}</h2>
-              <div className="grid gap-4 sm:grid-cols-2">
-                {section.fields.map((field) => {
-                  const error = touched[field.id] ? errors[field.id] : "";
-                  const common = {
-                    id: field.id,
-                    name: field.id,
-                    "aria-invalid": !!error,
-                    onBlur: () => handleBlur(field),
-                  };
+        <motion.div layout transition={stageTransition}>
+          <AnimatePresence mode="wait" initial={false}>
+            {mode === "generating" && (
+              <WizardGeneratingSkeleton frictionLabel={trigger?.context?.friction?.label} />
+            )}
 
-                  return (
-                    <div key={field.id} data-field-id={field.id} className={field.wide ? "sm:col-span-2" : ""}>
-                      {field.type === "checkbox" ? (
-                        <label className="flex items-start gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            {...common}
-                            checked={values[field.id]}
-                            onChange={(e) => handleChange(field, e.target.checked)}
-                            className="mt-1"
-                          />
-                          <span>{field.label}</span>
-                        </label>
-                      ) : (
-                        <>
-                          <label htmlFor={field.id} className="mb-1 block text-sm font-medium">
-                            {field.label}
-                            {field.required && <span className="text-red-500"> *</span>}
-                          </label>
+            {mode === "wizard" && wizardCode && (
+              <motion.div
+                key="wizard"
+                layout
+                initial={{ opacity: 0, y: 16, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -12, scale: 0.985 }}
+                transition={stageTransition}
+                className="space-y-4"
+              >
+                {wizardMeta && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.08, duration: 0.22 }}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/60 px-4 py-2 text-xs text-blue-800"
+                  >
+                    <span>
+                      Simplified wizard active
+                      {wizardMeta.frictionLabel ? ` • Focused on ${wizardMeta.frictionLabel}` : ""}
+                    </span>
+                    <span>
+                      {wizardMeta.model} • {(wizardMeta.ms / 1000).toFixed(1)}s
+                    </span>
+                  </motion.div>
+                )}
+                <DynamicWizard
+                  code={wizardCode}
+                  initialValues={values}
+                  onSubmit={handleWizardSubmit}
+                  onError={(err) => {
+                    setGenError(err?.message || "Simplified form crashed");
+                    setMode("form");
+                  }}
+                />
+              </motion.div>
+            )}
 
-                          {field.type === "select" ? (
-                            <select
-                              {...common}
-                              value={values[field.id]}
-                              onChange={(e) => handleChange(field, e.target.value)}
-                              className={inputClass(error)}
-                            >
-                              <option value="">Select...</option>
-                              {field.options.map((o) => (
-                                <option key={o} value={o}>{o}</option>
-                              ))}
-                            </select>
-                          ) : field.type === "textarea" ? (
-                            <textarea
-                              {...common}
-                              rows={3}
-                              value={values[field.id]}
-                              onChange={(e) => handleChange(field, e.target.value)}
-                              className={inputClass(error)}
-                            />
-                          ) : (
-                            <input
-                              {...common}
-                              type={field.type}
-                              value={values[field.id]}
-                              onChange={(e) =>
-                                handleChange(
-                                  field,
-                                  field.id === "pan" ? e.target.value.toUpperCase() : e.target.value
-                                )
-                              }
-                              className={inputClass(error)}
-                            />
-                          )}
-                        </>
-                      )}
-                      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+            {mode === "form" && (
+              <motion.form
+                key="form"
+                layout
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={stageTransition}
+                onSubmit={handleSubmit}
+                noValidate
+                className="space-y-6"
+                data-form="loan-application"
+              >
+                {formSchema.map((section) => (
+                  <section
+                    key={section.id}
+                    data-section={section.id}
+                    className="rounded-xl border border-gray-200 p-5"
+                  >
+                    <h2 className="mb-4 text-lg font-semibold">{section.title}</h2>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      {section.fields.map((field) => {
+                        const error = touched[field.id] ? errors[field.id] : "";
+                        const common = {
+                          id: field.id,
+                          name: field.id,
+                          "aria-invalid": !!error,
+                          onBlur: () => handleBlur(field),
+                        };
+
+                        return (
+                          <div
+                            key={field.id}
+                            data-field-id={field.id}
+                            className={field.wide ? "sm:col-span-2" : ""}
+                          >
+                            {field.type === "checkbox" ? (
+                              <label className="flex items-start gap-2 text-sm">
+                                <input
+                                  type="checkbox"
+                                  {...common}
+                                  checked={values[field.id]}
+                                  onChange={(e) => handleChange(field, e.target.checked)}
+                                  className="mt-1"
+                                />
+                                <span>{field.label}</span>
+                              </label>
+                            ) : (
+                              <>
+                                <label htmlFor={field.id} className="mb-1 block text-sm font-medium">
+                                  {field.label}
+                                  {field.required && <span className="text-red-500"> *</span>}
+                                </label>
+
+                                {field.type === "select" ? (
+                                  <select
+                                    {...common}
+                                    value={values[field.id]}
+                                    onChange={(e) => handleChange(field, e.target.value)}
+                                    className={inputClass(error)}
+                                  >
+                                    <option value="">Select...</option>
+                                    {field.options.map((o) => (
+                                      <option key={o} value={o}>
+                                        {o}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : field.type === "textarea" ? (
+                                  <textarea
+                                    {...common}
+                                    rows={3}
+                                    value={values[field.id]}
+                                    onChange={(e) => handleChange(field, e.target.value)}
+                                    className={inputClass(error)}
+                                  />
+                                ) : (
+                                  <input
+                                    {...common}
+                                    type={field.type}
+                                    value={values[field.id]}
+                                    onChange={(e) =>
+                                      handleChange(
+                                        field,
+                                        field.id === "pan" ? e.target.value.toUpperCase() : e.target.value
+                                      )
+                                    }
+                                    className={inputClass(error)}
+                                  />
+                                )}
+                              </>
+                            )}
+                            {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+                  </section>
+                ))}
 
-          <button
-            type="submit"
-            className="rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
-          >
-            Submit application
-          </button>
-        </form>
-      )}
-    </main>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                >
+                  Submit application
+                </button>
+              </motion.form>
+            )}
+          </AnimatePresence>
+        </motion.div>
+      </main>
+    </MotionConfig>
   );
 }
