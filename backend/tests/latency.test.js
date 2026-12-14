@@ -6,7 +6,7 @@ const { generateValidatedWizard, collectProblems } = require("../src/codegen/age
 const { createWizardCache } = require("../src/cache/wizardCache");
 const { prewarmCommonFriction } = require("../src/cache/prewarm");
 const { allFieldIds } = require("../src/codegen/loanFormSchema");
-
+const { prewarmCommonFriction, buildSyntheticContext } = require("../src/cache/prewarm");
 function findGoodSample() {
   const dir = path.join(__dirname, "..", "results", "audit-samples");
   if (!fs.existsSync(dir)) return null;
@@ -76,4 +76,11 @@ test("prewarmCommonFriction populates cache and skips already-cached fields", op
 
   assert.equal(calls, 1); // zero extra LLM calls
   assert.equal(second[0].status, "already_cached");
+});
+test("buildSyntheticContext populates earlier sections for later-stage fields like loanAmount", () => {
+  const ctx = buildSyntheticContext("loanAmount");
+  assert.equal(ctx.friction.fieldId, "loanAmount");
+  assert.equal(ctx.promptValues.pan, "[filled]");
+  assert.equal(ctx.promptValues.monthlyIncome, "[filled]");
+  assert.equal(ctx.promptValues.employmentType, "Salaried");
 });
