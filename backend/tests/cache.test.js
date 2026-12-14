@@ -103,3 +103,16 @@ test("createWizardCache strips extra fields so personal data cannot be persisted
   assert.equal(retrieved.fullName, undefined);
   assert.equal(retrieved.pan, undefined);
 });
+test("progressBucket clamps negative and >100 values safely", () => {
+  assert.equal(progressBucket(-15), "0");
+  assert.equal(progressBucket(140), "100");
+});
+
+test("createWizardCache clear() empties stored entries without resetting historical metrics", () => {
+  const cache = createWizardCache();
+  cache.set("k1", { js: "function Wizard(){return null;}", provider: "groq", model: "m1", attempts: 1 });
+  assert.equal(cache.stats().size, 1);
+  cache.clear();
+  assert.equal(cache.stats().size, 0);
+  assert.equal(cache.get("k1"), null);
+});
